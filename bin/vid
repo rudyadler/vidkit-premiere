@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The video harness CLI. Resolves its own harness root so frozen snapshots run their own tools.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export VID_HOME="$here"
+exec uv run --quiet --project "$here/tools" vid "$@"
