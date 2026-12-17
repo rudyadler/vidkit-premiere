@@ -28,7 +28,7 @@ def cmd_probe(a):
 def cmd_sheet(a):
     from . import eyes
     out_json(eyes.sheet(a.specs, every=a.every, n=a.n, cols=a.cols, per_sheet=a.per_sheet, out=a.out,
-                        keyframes=a.keyframes))
+                        keyframes=a.keyframes, filenames_below=a.filenames_below))
 
 
 def cmd_strip(a):
@@ -201,11 +201,26 @@ def cmd_privacy(a):
     out_json(privacy.check(Path(a.film), Path(a.timeline) if a.timeline else None, a.window, a.model))
 
 
+def cmd_ingest(a):
+    from .ingest import inventory
+    rows = inventory([Path(x).expanduser() for x in a.paths])
+    if a.out:
+        Path(a.out).write_text(json.dumps(rows, indent=2, ensure_ascii=False))
+        out_json({"out": a.out, "items": len(rows), "flagged": sum(bool(r["flags"]) for r in rows)})
+    else:
+        out_json(rows)
+
+
+def cmd_export_xml(a):
+    from .premiere import export
+    out_json(export(Path(a.timeline), Path(a.reference), Path(a.out), chapter_audio=a.chapter_audio))
+
+
 def cmd_selects(a):
     from . import selects
     sel = Path(a.selects)
     out_json(selects.build(sel, Path(a.music) if a.music else None, Path(a.out) if a.out else sel.with_name("edit.json"),
-                           tuple(int(x) for x in a.size.split("x"))))
+                           tuple(int(x) for x in a.size.split("x")), fps=a.fps))
 
 
 def cmd_style(a):
@@ -376,6 +391,7 @@ def main():
     p.add_argument("--per-sheet", type=int, default=36); p.add_argument("--out")
     p.add_argument("--keyframes", action="store_true", help="nearest keyframe at or after each time: much cheaper for logging "
                    "long 4K libraries on a loaded machine; cell times may lag by up to one GOP (0.5-1 s on Sony/DJI)")
+    p.add_argument("--filenames-below", action="store_true", help="print full filenames beneath the thumbnails")
     p.set_defaults(fn=cmd_sheet)
 
     p = sp.add_parser("strip", help="dense frames around one moment at native fps (motion, cut points); --diff adds motion-difference cells")
@@ -474,8 +490,21 @@ def main():
     x.add_argument("refs", nargs="+"); x.add_argument("--cols", type=int, default=5); x.add_argument("--out")
     lp.set_defaults(fn=cmd_lib)
 
+    p = sp.add_parser("ingest", help="chronological video and photo inventory with capture date warnings")
+    p.add_argument("paths", nargs="+")
+    p.add_argument("--out")
+    p.set_defaults(fn=cmd_ingest)
+
+    p = sp.add_parser("export-xml", help="Premiere FCP7 timeline from edit.json and a full reference XML")
+    p.add_argument("timeline")
+    p.add_argument("--reference", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--chapter-audio", action="store_true", help="route cached signals to ambient, dialogue and music stereo pairs")
+    p.set_defaults(fn=cmd_export_xml)
+
     p = sp.add_parser("selects", help="compile a selects file (chosen moments with in/out, kind, levels, framing, chapter labels) and music cues pinned to the cut into a render timeline")
     p.add_argument("selects"); p.add_argument("--music"); p.add_argument("--out"); p.add_argument("--size", default="1920x1080")
+    p.add_argument("--fps", type=float, default=24000 / 1001, help="timeline fps (default 23.976)")
     p.set_defaults(fn=cmd_selects)
     p = sp.add_parser("editcheck", help="an edit's measurable failures before you render: monotony, near-duplicate neighbours, cuts on camera moves, soft or shaky picks, chronological dump, coverage by month, cuts vs the music's beats")
     p.add_argument("timeline"); p.set_defaults(fn=cmd_editcheck)

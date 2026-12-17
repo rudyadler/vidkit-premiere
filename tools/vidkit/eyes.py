@@ -11,7 +11,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from .core import (FFMPEG, cache_dir, die, ffmpeg, fmt_t, kind, note, parse_spec, parse_t, pmap, probe, run)
 
@@ -58,7 +58,7 @@ def grab(path: Path, t: float | None, width: int, out: Path, crop: str | None = 
     """One frame at exactly t (seek per frame: one-pass fps/tile filters mislabel cells). keyframes: the first keyframe
     at or after t instead, decoding one frame rather than the whole GOP (several times cheaper on long-GOP 4K)."""
     if kind(path) == "image":
-        im = Image.open(path).convert("RGB")
+        im = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
         if crop:
             x, y, w, h = crop_box(crop, im.width, im.height)
             im = im.crop((x, y, x + w, y + h))
@@ -88,7 +88,7 @@ def crop_box(spec: str, W: int, H: int) -> tuple[int, int, int, int]:
     return x, y, w - w % 2, h - h % 2
 
 
-def tile(cells: list[tuple[Path, str]], cols: int, out: Path, width: int = MAX_W, bg=(24, 24, 24)) -> dict:
+def tile(cells: list[tuple[Path, str]], cols: int, out: Path, width: int = MAX_W, bg=(24, 24, 24), *, filenames_below=False) -> dict:
     ims = [Image.open(p).convert("RGB") for p, _ in cells]
     if not ims:
         die("nothing to tile")
@@ -98,15 +98,27 @@ def tile(cells: list[tuple[Path, str]], cols: int, out: Path, width: int = MAX_W
     aspect = sorted(im.height / im.width for im in ims)[len(ims) // 2]
     ch = round(cw * aspect)
     rows = math.ceil(len(ims) / cols)
-    sheet = Image.new("RGB", (cw * cols, ch * rows), bg)
+    if filenames_below:
+        ch = round(cw * 0.80)
+    footer = 52 if filenames_below else 0
+    gutter = 10 if filenames_below else 0
+    sheet = Image.new("RGB", (cw * cols, (ch + footer) * rows), bg)
     for i, (im, (_, text)) in enumerate(zip(ims, cells)):
-        k = min(cw / im.width, ch / im.height)
+        k = min((cw - 2*gutter) / im.width, (ch - gutter) / im.height)
         im = im.resize((max(1, round(im.width * k)), max(1, round(im.height * k))), Image.LANCZOS)
         cell = Image.new("RGB", (cw, ch), bg)
         cell.paste(im, ((cw - im.width) // 2, (ch - im.height) // 2))
-        if text:
+        if text and not filenames_below:
             label(cell, text)
-        sheet.paste(cell, ((i % cols) * cw, (i // cols) * ch))
+        x, y = (i % cols) * cw, (i // cols) * (ch + footer)
+        sheet.paste(cell, (x, y))
+        if filenames_below:
+            draw = ImageDraw.Draw(sheet)
+            size = min(22, max(12, cw // 22))
+            while size > 6 and draw.textlength(text, font=font(size)) > cw - 16:
+                size -= 1
+            draw.text((x + cw // 2, y + ch + 17), text, font=font(size),
+                      fill=(245, 245, 245), anchor="mm")
     out.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(out, quality=88)
     return {"image": str(out), "size": f"{sheet.width}x{sheet.height}", "tokens": tokens(sheet.width, sheet.height)}
@@ -179,7 +191,7 @@ def auto_cols(count: int, aspect: float, lo: int = 3, hi: int = 10) -> int:
 
 def sheet(specs: list[str], every: float | None = None, n: int | None = None, cols: int | None = None,
           per_sheet: int = 36, width: int = MAX_W, out: str | None = None, cap: int = 400,
-          names: bool | None = None, keyframes: bool = False) -> dict:
+          names: bool | None = None, keyframes: bool = False, filenames_below: bool = False) -> dict:
     files = expand(specs)
     if not files:
         die("no video or image files found")
@@ -201,13 +213,15 @@ def sheet(specs: list[str], every: float | None = None, n: int | None = None, co
     for (i, t), fp in zip(picks, frames):
         f = files[i]
         tag = (short(f["path"], 24) + (" " if t is not None else "") if names or t is None else "") + (fmt_t(t) if t is not None else "")
+        if filenames_below:
+            tag = f["path"].name + (f"  {fmt_t(t)}" if t is not None else "")
         cells.append({"file": str(f["path"]), "t": t, "frame": str(fp), "label": tag})
     base = Path(out) if out else look_path("sheet", files[0]["path"] if len(files) == 1 else None)
     sheets = []
     for s in range(0, len(cells), per_sheet):
         chunk = cells[s: s + per_sheet]
         dest = base if len(cells) <= per_sheet else base.with_name(f"{base.stem}-{s // per_sheet + 1}{base.suffix}")
-        r = tile([(Path(c["frame"]), c["label"]) for c in chunk], cols, dest, width)
+        r = tile([(Path(c["frame"]), c["label"]) for c in chunk], cols, dest, width, filenames_below=filenames_below)
         r["cells"] = [{"i": s + j, "file": c["file"], "t": c["t"]} for j, c in enumerate(chunk)]
         sheets.append(r)
     total = sum(f["b"] - f["a"] for f in files if f["kind"] == "video")

@@ -104,3 +104,27 @@ A selects file is not editcheck's input. `vid selects selects.json [--music cues
 ### `vid privacy <film> [--timeline edit.json] [--window 45] [--model ...]`
 
 It takes any single video file (a rendered film, a preview, or one raw clip). No selects file or timeline is needed. It cuts the video into 45 s windows, sends each to Gemini (default `google/gemini-3.1-pro-preview` via fal) with one question about undressed adults, naked or diaper-off children, and readable private documents, and returns `moments` with `start`, `end`, `who`, `what`, `where`, and `severity` (`remove`, `ask the family`, `fine`, or `unchecked` when a window could not be read; rerun to retry those). It also writes `every-second.jpg` under the cache for a person to read. With `--timeline`, each moment is mapped to its shot and source second. Results are cached per file, window and model.
+
+## Mixed-media Premiere workflow
+
+On macOS, run these from the repository root. ImageIO uses Swift for photo metadata and ffprobe reads movies.
+
+```sh
+bin/vid ingest "$MEDIA" --out inventory.json
+bin/vid selects selects.json --music music.json --out edit.json
+bin/vid export-xml edit.json --reference "$FULL_PREMIERE_XML" --out chapter.xml
+```
+
+Review inventory flags before choosing shots. Capture times are UTC. Missing offsets assume the Mac's local zone.
+Live Photo identifiers take priority. Short matching-stem MOVs within three seconds of a photo are inferred pairs
+when an identifier is missing. Review flagged pairs. The still retains the companion path and all originals stay intact.
+Use inventory `src` paths as select `id` values. For photos use `in: 0` and set `out` to the hold in seconds.
+
+Selects defaults to 24000/1001. Use `--fps 29.97` for older projects.
+The XML exporter targets a full 1080p23.976 Premiere xmeml v4 export with static Basic Motion photos and
+start/end 3 dB music fades on the second stereo pair. It reuses track layout, without previous footage or markers.
+Use hard cuts, normal speed, the primary mono/stereo camera sound and non-overlapping music cues.
+XML export centers every video and photo and scales it to fill 1920×1080 after rotation, overriding preview fit settings.
+Basic Motion scale and position stay static. Adjust Position in Premiere to change which part of a portrait shot remains visible.
+Check scaling in Premiere. Render-only effects such as blurred backgrounds, grading, ducking, loudness normalization
+and the global fade are omitted. Use cue fade_in, fade_out and gain_db for music.

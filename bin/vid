@@ -2,4 +2,10 @@
 # The video harness CLI. Resolves its own harness root so frozen snapshots run their own tools.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export VID_HOME="$here"
+# Support a project-local uv install on Macs without Homebrew.
+if [[ -x "$here/.cache/setup/bin/uv" ]]; then
+    export PATH="$here/.cache/setup/bin:$PATH"
+    export UV_CACHE_DIR="$here/.cache/uv" UV_PYTHON_INSTALL_DIR="$here/.cache/python"
+    export CLANG_MODULE_CACHE_PATH="$here/.cache/swift" NUMBA_CACHE_DIR="$here/.cache/numba"
+fi
 exec uv run --quiet --project "$here/tools" vid "$@"

@@ -49,7 +49,7 @@ def shape(src: str) -> float:
     return p["width"] / p["height"]
 
 
-def build(selects_path: Path, music_path: Path | None, out: Path, size=(1920, 1080), fps=29.97,
+def build(selects_path: Path, music_path: Path | None, out: Path, size=(1920, 1080), fps=24000 / 1001,
           title_dur=3.0, fade_out=3.0):
     sj = json.loads(selects_path.read_text())
     snapped = snap_cuts(sj, selects_path, music_path, out, size, fps, title_dur, fade_out) if sj.get("snap_cuts") else None
@@ -105,7 +105,7 @@ def compile_selects(sj: dict, selects_path: Path, music_path: Path | None, out: 
     base = selects_path.parent.resolve()
     video, starts, t, lines = [], [], 0.0, []
     title, black, cards, caps = base / "title.png", base / "black.png", [], []
-    if not black.exists():
+    if not black.exists() and (title.exists() or any(s.get("card") for s in sj["selects"])):
         from PIL import Image
         Image.new("RGB", size, (0, 0, 0)).save(black)
     if title.exists():
@@ -248,7 +248,7 @@ def compile_selects(sj: dict, selects_path: Path, music_path: Path | None, out: 
 def spoken(ref: str) -> list[dict]:
     """The words of a clip from transcripts already made (`vid words <id>`; an auto-detected-language transcript
     is preferred, since forced English garbles Russian and other languages)."""
-    from .audio import cache_dir
+    from .core import cache_dir
     from .core import parse_spec
     if file_kind(Path(ref)) == "image":
         return []
